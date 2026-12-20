@@ -22,7 +22,9 @@ async function status() {
     failed: pending.filter((item) => item.status === 'failed' || item.status === 'conflict').length,
     conflict: pending.some((item) => item.status === 'conflict'),
     lastSyncedAt,
-    waitingForAuthentication: pending.some((item) => item.status === 'waitingForAuthentication') });
+    waitingForAuthentication: pending.some((item) => item.status === 'waitingForAuthentication'),
+    errors: pending.filter((item) => item.error && ['failed', 'conflict'].includes(item.status))
+      .slice(0, 3).map((item) => ({ id: item.id, kind: item.kind, message: item.error })) });
 }
 
 async function run() {

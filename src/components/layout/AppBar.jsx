@@ -13,6 +13,8 @@ import { getTokenAcquiredAt } from '../../services/googleAuth';
 export default function AppBarComponent({ onMenuClick, onWorkbookClosed }) {
   const { state, save } = useApp();
   const [fileMenuAnchor, setFileMenuAnchor] = useState(null);
+  const [syncDialogOpen, setSyncDialogOpen] = useState(false);
+  const [syncError, setSyncError] = useState('');
   const [expiryPromptOpen, setExpiryPromptOpen] = useState(false);
   const [promptedTokenAt, setPromptedTokenAt] = useState(null);
 
@@ -44,6 +46,29 @@ export default function AppBarComponent({ onMenuClick, onWorkbookClosed }) {
   const handleExpirySave = async () => {
     await save();
     setExpiryPromptOpen(false);
+  };
+
+  const handleStatusClick = async () => {
+    if (state.meta.version === '3') {
+      if (state.syncStatus.pending > 0 || state.syncStatus.failed > 0 || state.syncStatus.waitingForAuthentication) {
+        setSyncError('');
+        setSyncDialogOpen(true);
+        return;
+      }
+      try {
+        await save();
+      } catch (error) {
+        setSyncError(error.message || 'The changes could not be saved.');
+        setSyncDialogOpen(true);
+      }
+      return;
+    }
+    try {
+      await save();
+    } catch (error) {
+      setSyncError(error.message || 'The changes could not be saved.');
+      setSyncDialogOpen(true);
+    }
   };
 
   const statusText = legacyReadOnly
@@ -82,6 +107,10 @@ export default function AppBarComponent({ onMenuClick, onWorkbookClosed }) {
               open={Boolean(fileMenuAnchor)}
               onClose={() => setFileMenuAnchor(null)}
               onWorkbookClosed={onWorkbookClosed}
+              syncDialogOpen={syncDialogOpen}
+              onSyncDialogClose={() => { setSyncDialogOpen(false); setSyncError(''); }}
+              onSyncDialogOpen={() => { setSyncError(''); setSyncDialogOpen(true); }}
+              syncError={syncError}
             />
           </>
         )}
@@ -99,7 +128,7 @@ export default function AppBarComponent({ onMenuClick, onWorkbookClosed }) {
             size="small"
             color={isUrgent ? 'error' : hasUnsavedChanges ? 'warning' : 'success'}
             variant="outlined"
-            {...(hasUnsavedChanges && !legacyReadOnly && { onClick: () => save() })}
+            {...(hasUnsavedChanges && !legacyReadOnly && { onClick: handleStatusClick })}
             sx={{
               mr: 2, color: 'inherit', borderColor: 'rgba(255,255,255,0.5)',
               ...(hasUnsavedChanges && !legacyReadOnly && { cursor: 'pointer' }),

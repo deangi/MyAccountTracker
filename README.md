@@ -63,8 +63,12 @@ The `dist/` folder contains the static files to deploy.
 
 ## Deployment (Apache on Linux)
 
-1. Build the project: `npm run build`
+1. Build the project: `npm run build:deploy`
 2. Copy the `dist/` folder contents to your Apache document root
+   (including `assets/syncWorker-*.js`). If the app is served as
+   `MyAccountTracker.html`, the deploy build creates that entry page with the
+   existing privacy links and verification metadata. The build uses relative
+   asset paths so the sync worker loads beside the main script.
 3. Add this to your Apache config or `.htaccess` for SPA routing:
 
 ```apache

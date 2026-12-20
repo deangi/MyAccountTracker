@@ -8,7 +8,7 @@ import { NoteAdd, FolderOpen, Close as CloseIcon, Save, SaveAs, Upgrade, Sync, R
 import { useApp } from '../../store/AppContext';
 import { openPicker } from '../../services/googleSheets';
 
-export default function FileMenu({ anchorEl, open, onClose, onWorkbookClosed }) {
+export default function FileMenu({ anchorEl, open, onClose, onWorkbookClosed, syncDialogOpen, onSyncDialogClose, onSyncDialogOpen, syncError }) {
   const { state, save, load, close, createNew, saveAs, migrateToV3, rebuildV2Ledger, restoreBackup, repairFromBackup, retrySync, downloadSyncRecovery, downloadSyncAudit } = useApp();
   const [newDialog, setNewDialog] = useState(false);
   const [saveAsDialog, setSaveAsDialog] = useState(false);
@@ -22,7 +22,6 @@ export default function FileMenu({ anchorEl, open, onClose, onWorkbookClosed }) 
   const [restoreCandidate, setRestoreCandidate] = useState(null);
   const [restoreResult, setRestoreResult] = useState(null);
   const [saveAsResult, setSaveAsResult] = useState(null);
-  const [syncDialog, setSyncDialog] = useState(false);
   const [closeError, setCloseError] = useState('');
 
   const handleNew = () => {
@@ -187,7 +186,7 @@ export default function FileMenu({ anchorEl, open, onClose, onWorkbookClosed }) 
           <ListItemText>{state.meta.version === '3' ? 'Repair from JSON Backup' : 'Restore JSON Backup'}</ListItemText>
         </MenuItem>
         {state.spreadsheetId && state.meta.version === '3' && (
-          <MenuItem onClick={() => { onClose(); setSyncDialog(true); }}>
+          <MenuItem onClick={() => { onClose(); onSyncDialogOpen(); }}>
             <ListItemText>Sync Status</ListItemText>
           </MenuItem>
         )}
@@ -283,11 +282,17 @@ export default function FileMenu({ anchorEl, open, onClose, onWorkbookClosed }) 
         <DialogActions><Button onClick={() => setSaveAsResult(null)}>Close</Button></DialogActions>
       </Dialog>
 
-      <Dialog open={syncDialog} onClose={() => setSyncDialog(false)} maxWidth="sm" fullWidth>
+      <Dialog open={syncDialogOpen} onClose={onSyncDialogClose} maxWidth="sm" fullWidth>
         <DialogTitle>Sync Status</DialogTitle>
         <DialogContent>
           <Typography>Pending changes: {state.syncStatus.pending}</Typography>
           <Typography>Failed or conflicted: {state.syncStatus.failed}</Typography>
+          {syncError && <Alert severity="error" sx={{ mt: 2 }}>{syncError}</Alert>}
+          {state.syncStatus.errors?.map((error) => (
+            <Alert key={error.id} severity="error" sx={{ mt: 2 }}>
+              {error.kind}: {error.message}
+            </Alert>
+          ))}
           {state.syncStatus.lastSyncedAt && <Typography>Last synced: {new Date(state.syncStatus.lastSyncedAt).toLocaleString()}</Typography>}
           {state.syncStatus.conflict && <Alert severity="error" sx={{ mt: 2 }}>A Sheet row changed outside this app. Download a recovery bundle and use a repair copy to resolve the conflict.</Alert>}
           {state.syncStatus.waitingForAuthentication && <Alert severity="warning" sx={{ mt: 2 }}>Sign in to Google to resume syncing.</Alert>}
@@ -296,7 +301,7 @@ export default function FileMenu({ anchorEl, open, onClose, onWorkbookClosed }) 
           <Button onClick={downloadSyncRecovery}>Download Recovery Bundle</Button>
           <Button onClick={downloadSyncAudit}>Download Audit CSV</Button>
           <Button onClick={retrySync}>Retry</Button>
-          <Button onClick={() => setSyncDialog(false)}>Close</Button>
+          <Button onClick={onSyncDialogClose}>Close</Button>
         </DialogActions>
       </Dialog>
 

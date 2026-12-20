@@ -65,6 +65,19 @@ export function AppProvider({ children }) {
   const requiresFullSaveRef = useRef(false);
   const fileOperationRef = useRef(false);
 
+  const refreshPendingSyncStatus = useCallback(async (workbookId, errorMessage = '') => {
+    const pending = (await listOperations()).filter((item) => item.workbookId === workbookId && item.status !== 'acknowledged');
+    if (stateRef.current.spreadsheetId !== workbookId) return;
+    dispatch({ type: 'SET_SYNC_STATUS', payload: {
+      ...stateRef.current.syncStatus,
+      pending: pending.length,
+      failed: pending.filter((item) => ['failed', 'conflict'].includes(item.status)).length,
+      conflict: pending.some((item) => item.status === 'conflict'),
+      waitingForAuthentication: pending.some((item) => item.status === 'waitingForAuthentication'),
+      errors: errorMessage ? [{ id: 'worker', kind: 'Background sync', message: errorMessage }] : [],
+    } });
+  }, []);
+
   useEffect(() => {
     localStorage.removeItem('defaultSpreadsheetId');
   }, []);
@@ -87,6 +100,17 @@ export function AppProvider({ children }) {
     const workbookId = state.spreadsheetId;
     const worker = new Worker(new URL('../services/syncWorker.js', import.meta.url), { type: 'module' });
     syncWorkerRef.current = worker;
+    const handleWorkerFailure = (message) => {
+      dispatch({ type: 'SET_ERROR', payload: message });
+      void refreshPendingSyncStatus(workbookId, message);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      handleWorkerFailure('Background sync could not start. Download a sync recovery bundle before leaving this page.');
+    };
+    worker.onmessageerror = () => {
+      handleWorkerFailure('Background sync received an unreadable message. Download a sync recovery bundle before leaving this page.');
+    };
     worker.onmessage = async ({ data }) => {
       if (stateRef.current.spreadsheetId !== workbookId) return;
       if (data.type === 'status') {
@@ -101,8 +125,9 @@ export function AppProvider({ children }) {
       }
     };
     worker.postMessage({ type: 'open', workbookId, token: getAccessToken() });
+    void refreshPendingSyncStatus(workbookId);
     return () => { worker.terminate(); syncWorkerRef.current = null; };
-  }, [state.spreadsheetId, state.meta.version]);
+  }, [state.spreadsheetId, state.meta.version, refreshPendingSyncStatus]);
 
   useEffect(() => {
     if (state.isAuthenticated) syncWorkerRef.current?.postMessage({ type: 'token', token: getAccessToken() });
@@ -150,7 +175,10 @@ export function AppProvider({ children }) {
     if (!s.isAuthenticated) return;
     await queueChainRef.current;
     const pending = (await listOperations()).filter((operation) => operation.workbookId === s.spreadsheetId && operation.status !== 'acknowledged');
-    if (pending.length) throw new Error(`Wait for ${pending.length} pending sync operation(s) before saving.`);
+    if (pending.length) {
+      await refreshPendingSyncStatus(s.spreadsheetId);
+      throw new Error(`Wait for ${pending.length} pending sync operation(s) before saving.`);
+    }
     if (s.meta.version === '3' && s.spreadsheetId) {
       if (requiresFullSaveRef.current) throw new Error('These changes require a repair copy. Download a JSON recovery bundle, then use Repair from JSON Backup.');
       markClean();
@@ -187,7 +215,7 @@ export function AppProvider({ children }) {
     } finally {
       dispatch({ type: 'SET_LOADING', payload: false });
     }
-  }, [getAppData]);
+  }, [getAppData, refreshPendingSyncStatus]);
 
   const load = useCallback(async (sheetId) => {
     if (fileOperationRef.current) throw new Error('Wait for the file operation to finish before opening another file.');
@@ -469,6 +497,7 @@ export function AppProvider({ children }) {
         queueChainRef.current = queueChainRef.current.then(async () => {
           await queueOperation(s.spreadsheetId, action.type, { ...payload, accounts: next.accounts }, payload.changes.map((change) => change.id));
           dispatch(action);
+          await refreshPendingSyncStatus(s.spreadsheetId);
           syncWorkerRef.current?.postMessage({ type: 'retry' });
         }).catch((error) => {
           projectedStateRef.current = null;
@@ -484,7 +513,7 @@ export function AppProvider({ children }) {
       if (s.spreadsheetId && s.meta.version === '3' && !incremental.includes(action.type)) requiresFullSaveRef.current = true;
       markDirty();
     }
-  }, []);
+  }, [refreshPendingSyncStatus]);
 
   // Auto-save setup
   useEffect(() => {

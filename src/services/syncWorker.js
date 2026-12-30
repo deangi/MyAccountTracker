@@ -1,9 +1,9 @@
 import { appendAudit, listOperations, putOperation } from './syncOutbox';
 import { applyChanges } from './syncSheets';
+import { createSyncRunner } from './syncRunner';
 
 let workbookId = null;
 let token = null;
-let running = false;
 let retryAfter = 0;
 let retryTimer = null;
 
@@ -27,9 +27,8 @@ async function status() {
       .slice(0, 3).map((item) => ({ id: item.id, kind: item.kind, message: item.error })) });
 }
 
-async function run() {
-  if (running || !workbookId || Date.now() < retryAfter) return;
-  running = true;
+const run = createSyncRunner(async () => {
+  if (!workbookId || Date.now() < retryAfter) return;
   try {
     for (const operation of (await listOperations())
       .filter((item) => item.workbookId === workbookId && item.status !== 'acknowledged')
@@ -72,10 +71,9 @@ async function run() {
   } catch (error) {
     self.postMessage({ type: 'error', message: error.message });
   } finally {
-    running = false;
     await status();
   }
-}
+});
 
 self.onmessage = (event) => {
   const message = event.data;
